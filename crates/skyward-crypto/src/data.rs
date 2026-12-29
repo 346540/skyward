@@ -343,10 +343,6 @@ fn open_users(service: &KeyMint) -> Result<Vec<u32>> {
 /// Where a phone keeps what it needs to recover a user's own secret.
 const PROTECTORS: &str = "/data/system_de";
 
-fn protector(user: u32) -> Result<crate::user::Protector> {
-    find_protector(user)?.with_context(|| format!("read {}: the user's protector directory is missing", blobs(user).display()))
-}
-
 /// Read what a user's own credential keeps their secret behind. A phone
 /// may keep more than one blob for a user: Android keeps one for each
 /// token some part of the phone was given to reach the secret with, and

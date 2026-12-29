@@ -197,6 +197,20 @@ fn every_phone_names_one_program_for_each_service() {
     assert_eq!(with_nxp_s_weaver, ["annibale", "athens", "aurora", "byron", "houji", "miro", "myron", "pandora", "popsicle", "shennong", "warsaw", "zorn"]);
 }
 
+/// The Chinese 17 Ultra's vendor and ODM partitions omit the final XM
+/// from the full OTA version. Keep the service tests on the build we pack.
+#[test]
+fn nezha_s_service_descriptions_match_its_stock_recovery() {
+    let config = skyward_config::DeviceConfig::parse(include_str!("../../../devices/nezha.toml")).unwrap();
+    let stock = config.stock.unwrap();
+    let version = stock.version.strip_suffix("XM").unwrap();
+    for (partition, path) in [("vendor", "vendor/build.prop"), ("odm", "odm/etc/build.prop")] {
+        let properties = std::fs::read_to_string(described("nezha").join(path)).unwrap();
+        let key = format!("ro.{partition}.build.version.incremental=");
+        assert_eq!(properties.lines().find_map(|line| line.strip_prefix(&key)), Some(version), "refresh {path} with skyward-pack described");
+    }
+}
+
 /// The 17 Ultra in the build whose weaver is Goodix's, which goes through
 /// Goodix's own service: the seven programs the recovery was given by hand
 /// for it and used its keys with.

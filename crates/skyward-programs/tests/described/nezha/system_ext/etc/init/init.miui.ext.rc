@@ -208,6 +208,20 @@ on post-fs && property:ro.debuggable=1 && property:ro.kernel.version=6.12
 on post-fs && property:ro.debuggable=1 && property:ro.kernel.version=6.18
    mount overlay overlay /system/xbin lowerdir=/mnt/vendor/mi_ext/root/xbin:/system/xbin
 
+# MIUI ADD: Build_UserrootRom
+# Root mini-package carrier (su/remount in /system_dlkm/root). Mutually exclusive
+# with the mi_ext carrier above; the absent one fails to mount harmlessly.
+on post-fs && property:ro.debuggable=1
+   mount overlay overlay /system/xbin lowerdir=/system_dlkm/root/xbin:/system/xbin,override_creds=off
+   mount none /system_dlkm/root/bin/remount /system/bin/remount bind
+
+on post-fs && property:ro.debuggable=1 && property:ro.kernel.version=6.12
+   mount overlay overlay /system/xbin lowerdir=/system_dlkm/root/xbin:/system/xbin
+
+on post-fs && property:ro.debuggable=1 && property:ro.kernel.version=6.18
+   mount overlay overlay /system/xbin lowerdir=/system_dlkm/root/xbin:/system/xbin
+# END Build_UserrootRom
+
 on post-fs-data
     mkdir /data/mqsas 0775 system system
     mkdir /data/miuilog 0775 system system

@@ -4,8 +4,14 @@
 use anyhow::{bail, ensure, Context, Result};
 use serde::Deserialize;
 
-/// Where GitHub answers which release of Skyward is the newest.
-pub const LATEST: &str = "https://api.github.com/repos/kirklin/skyward/releases/latest";
+/// The 17 Ultra build tracks its own stock recovery and device support.
+/// An upstream zip can have the same codename but a different base.
+pub fn latest(codename: &str) -> &'static str {
+    match codename {
+        "nezha" => "https://api.github.com/repos/346540/skyward/releases/latest",
+        _ => "https://api.github.com/repos/kirklin/skyward/releases/latest",
+    }
+}
 
 /// The version of GitHub's API the answer is read as.
 const API_VERSION: &str = "2022-11-28";
@@ -69,7 +75,7 @@ struct Message {
     message: String,
 }
 
-/// The newest release that `answer`, GitHub's answer at [`LATEST`], tells
+/// The newest release that `answer`, GitHub's answer at [`latest`], tells
 /// of, and its zip for the phone `codename` names, as the build of version
 /// `running` sees it.
 pub fn newest(answer: &str, codename: &str, running: &str) -> Result<Newest> {
@@ -95,15 +101,16 @@ pub fn newest(answer: &str, codename: &str, running: &str) -> Result<Newest> {
 /// Ask GitHub for Skyward's newest release, and its zip for the phone
 /// `codename` names, as the build of version `running`.
 pub fn ask(agent: &ureq::Agent, codename: &str, running: &str) -> Result<Newest> {
+    let url = latest(codename);
     let mut response = agent
-        .get(LATEST)
+        .get(url)
         .header("Accept", "application/vnd.github+json")
         .header("X-GitHub-Api-Version", API_VERSION)
         .header("User-Agent", format!("Skyward/{running}"))
         .call()
-        .with_context(|| format!("ask {LATEST}"))?;
+        .with_context(|| format!("ask {url}"))?;
     let status = response.status();
-    let body = response.body_mut().read_to_string().with_context(|| format!("read the answer of {LATEST}"))?;
+    let body = response.body_mut().read_to_string().with_context(|| format!("read the answer of {url}"))?;
     if !status.is_success() {
         bail!(refusal(status, &body));
     }
@@ -150,6 +157,24 @@ mod tests {
     /// What GitHub answered of the newest release on 2026-11-07, with the
     /// parts that do not matter here left out.
     const ANSWERED_013: &str = r#"{"url":"https://api.github.com/repos/kirklin/skyward/releases/437365758","tag_name":"v0.1.3","name":"v0.1.3","draft":false,"prerelease":false,"assets":[{"url":"https://api.github.com/repos/kirklin/skyward/releases/assets/719751468","id":719751468,"name":"SHA256SUMS","label":"","content_type":"application/octet-stream","state":"uploaded","size":2337,"digest":"sha256:052f9ca757baeb2eac78c8e546bcc54178f6bb9bf9e5bde53fa81b3f48448957","browser_download_url":"https://github.com/kirklin/skyward/releases/download/v0.1.3/SHA256SUMS"},{"url":"https://api.github.com/repos/kirklin/skyward/releases/assets/719751598","id":719751598,"name":"skyward-v0.1.3-ishtar-OS3.0.308.0.WMACNXM.zip","label":"Xiaomi 13 Ultra (ishtar)","content_type":"application/zip","state":"uploaded","size":42739608,"digest":"sha256:62b66f7d13a0eb6c9af3359b5ec6f9c223fd9a86b1f8abab3e9d2646cb2ce534","browser_download_url":"https://github.com/kirklin/skyward/releases/download/v0.1.3/skyward-v0.1.3-ishtar-OS3.0.308.0.WMACNXM.zip"},{"url":"https://api.github.com/repos/kirklin/skyward/releases/assets/719751747","id":719751747,"name":"skyward-v0.1.3-nezha-OS4.0.4.0.XPACNXM.zip","label":"Xiaomi 17 Ultra (nezha)","content_type":"application/zip","state":"uploaded","size":43145196,"digest":"sha256:9f6165079529418d8f6635beddfdd9abf9a70c89d69eb467a9922b0db69bfaf1","browser_download_url":"https://github.com/kirklin/skyward/releases/download/v0.1.3/skyward-v0.1.3-nezha-OS4.0.4.0.XPACNXM.zip"}]}"#;
+
+    #[test]
+    fn the_17_ultra_tracks_the_fork_without_offering_its_previous_image_as_an_upgrade() {
+        // The nezha asset from the fork's v0.5.2 release, not the upstream
+        // image of the same version built on an earlier stock recovery.
+        let release = r#"{"tag_name":"v0.5.2","assets":[{
+            "url":"https://api.github.com/repos/346540/skyward/releases/assets/782786531",
+            "name":"skyward-v0.5.2-nezha-OS4.0.7.0.XPACNXM.zip",
+            "size":44557018,
+            "digest":"sha256:b03988abd6b652c78e3ee17ef83fe5a20d096ca63dee7cc9b6b5edd6a6bd1a28",
+            "browser_download_url":"https://github.com/346540/skyward/releases/download/v0.5.2/skyward-v0.5.2-nezha-OS4.0.7.0.XPACNXM.zip"
+        }]}"#;
+        let previous = newest(release, "nezha", "0.6.2").unwrap();
+        assert!(!previous.newer);
+        let endpoint = latest("nezha");
+        assert!(previous.build.unwrap().url.starts_with(endpoint.strip_suffix("latest").unwrap()));
+        assert_eq!(latest("pudding"), "https://api.github.com/repos/kirklin/skyward/releases/latest");
+    }
 
     #[test]
     fn the_newest_release_gives_the_zip_for_the_phone() {

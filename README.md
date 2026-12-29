@@ -1,10 +1,12 @@
 ![Skyward Recovery](assets/hero.jpg)
 
-> **This branch is the Xiaomi 17 Ultra (
-ezha) build.** The image, its device.toml,
-> the decryption notes and the release for HyperOS OS4.0.7.0.XPACNXM live in
-> [346540/skyward-nezha](https://github.com/346540/skyward-nezha). Upstream is
-> [kirklin/skyward](https://github.com/kirklin/skyward).
+> **Xiaomi 17 Ultra (`nezha`, China, 25128PNA1C).** This fork of
+> [kirklin/skyward](https://github.com/kirklin/skyward) builds on
+> [HyperOS OS4.0.9.0.XPACNXM](devices/nezha.toml) (Android 17). On 2026-12-29,
+> the device owner reported successfully flashing and testing the cloud build
+> from commit `abcde16` on that system. Later changes have CI validation;
+> that report applies to `abcde16`. [Earlier results](https://github.com/346540/skyward-nezha)
+> cover v0.5.2 on OS4.0.7.0.XPACNXM.
 
 # Skyward
 
@@ -114,7 +116,7 @@ waits to be merged, super and the logical partitions in it are not flashed.
 
 | Device | Codename | Tested system version |
 | --- | --- | --- |
-| Xiaomi 17 Ultra | `nezha` | OS4.0.7.0.XPACNXM (Android 17) |
+| Xiaomi 17 Ultra | `nezha` | OS4.0.9.0.XPACNXM (Android 17, owner-tested build `abcde16`) |
 | Xiaomi 13 Ultra | `ishtar` | OS3.0.308.0.WMACNXM (Android 16) |
 | REDMI K60 Pro | `socrates` | OS4.0.0.24.XMKCNXM (Android 17) |
 | Xiaomi 15 Pro | `haotian` | OS3.0.309.0.WOBCNXM (Android 16) |
@@ -151,15 +153,17 @@ not been verified.
 
 ## Installing Skyward
 
-Skyward needs an unlocked bootloader. Download the zip for your phone from
-[Releases](https://github.com/kirklin/skyward/releases), where each shows as the
-phone's model and codename, such as Xiaomi 17 Ultra (nezha). Check it against
-`SHA256SUMS`, unzip it, and flash the image inside to the recovery partition of
-the slot the phone runs from, with the phone in fastboot mode:
+Skyward needs an unlocked bootloader. For the Xiaomi 17 Ultra, use this fork's
+[Releases](https://github.com/346540/skyward/releases) or a successful
+[Build](https://github.com/346540/skyward/actions/workflows/build.yml) artifact
+for `nezha`. Branch builds use a short commit ID in place of the version tag.
+Check the device and stock version in the filename and verify the published
+SHA-256. With the phone in fastboot mode, use the actual zip and image names
+to install to the current slot's recovery partition. For example:
 
 ```sh
-unzip skyward-v0.6.2-nezha-OS4.0.7.0.XPACNXM.zip
-fastboot flash recovery skyward-v0.6.2-nezha-OS4.0.7.0.XPACNXM.img
+unzip skyward-v0.6.2-nezha-OS4.0.9.0.XPACNXM.zip
+fastboot flash recovery skyward-v0.6.2-nezha-OS4.0.9.0.XPACNXM.img
 fastboot reboot recovery
 ```
 

@@ -1,7 +1,7 @@
 name: Build
 
-# Every push is linted and tested. Branch builds in the 17 Ultra fork
-# only pack nezha. Tags and manual runs without a device build all images.
+# Every push is linted and tested. The 17 Ultra fork defaults to nezha
+# for branches, tags and manual runs; other devices can be selected manually.
 on:
   push:
     branches: ["**"]
@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       device:
-        description: The codename of the one device to build for; every device when empty
+        description: Device codename; empty builds nezha in the 17 Ultra fork, all devices upstream
         required: false
         default: ""
 
@@ -95,7 +95,7 @@ jobs:
         env:
           DEVICE: ${{ inputs.device }}
         run: |
-          if [ "$GITHUB_REPOSITORY" = 346540/skyward ] && [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = branch ]; then
+          if [ "$GITHUB_REPOSITORY" = 346540/skyward ] && [ -z "$DEVICE" ]; then
             DEVICE=nezha
           fi
           if [ -n "$DEVICE" ]; then
@@ -166,23 +166,11 @@ jobs:
           archive: false
           if-no-files-found: error
           retention-days: 7
-      # A firmware sync also refreshes the inputs to the phone tests. Only
-      # extract the stock descriptions on sync branches, never on a release.
-      - name: Extract the 17 Ultra's stock service descriptions
-        if: github.repository == '346540/skyward' && startsWith(github.ref, 'refs/heads/sync/nezha-') && matrix.device == 'nezha'
-        run: tools/skyward-pack described --config devices/nezha.toml --out described/nezha
-      - uses: actions/upload-artifact@v7
-        if: github.repository == '346540/skyward' && startsWith(github.ref, 'refs/heads/sync/nezha-') && matrix.device == 'nezha'
-        with:
-          name: described-nezha-${{ steps.stock.outputs.version }}
-          path: described/nezha/
-          if-no-files-found: error
-          retention-days: 7
 
   release:
     name: Publish the release
     if: github.ref_type == 'tag'
-    needs: [tag, check, recovery]
+    needs: [tag, check, recovery, devices]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -207,12 +195,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          DEVICES: ${{ needs.devices.outputs.devices }}
         run: |
           zips=()
-          for config in devices/*.toml; do
-            device=$(basename "$config" .toml)
+          while IFS= read -r device; do
+            config="devices/$device.toml"
             model=$(python3 -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["device"]["model"])' "$config")
             zip=$(ls images/skyward-"$GITHUB_REF_NAME"-"$device"-*.zip)
             zips+=("$zip#$model ($device)")
-          done
+          done < <(jq -r '.[]' <<< "$DEVICES")
           gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes "${zips[@]}" images/SHA256SUMS

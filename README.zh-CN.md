@@ -1,5 +1,12 @@
 ![Skyward Recovery](assets/hero.jpg)
 
+> **小米 17 Ultra 国行版（`nezha`，25128PNA1C）**：本仓库基于
+> [kirklin/skyward](https://github.com/kirklin/skyward)，当前构建使用
+> [HyperOS OS4.0.9.0.XPACNXM](devices/nezha.toml)（Android 17）。机主于 2026-12-29
+> 反馈：已成功刷入并测试提交 `abcde16` 的云端构建。后续改动通过 CI 验证，
+> 该真机测试反馈对应 `abcde16`。[此前的测试记录](https://github.com/346540/skyward-nezha)
+> 对应 v0.5.2 和 OS4.0.7.0.XPACNXM。
+
 # Skyward
 
 [English](README.md) | 简体中文
@@ -88,7 +95,7 @@ Skyward 是使用 Rust 编写的 recovery，从零开始编写。
 
 | 机型 | 代号 | 测试的系统版本 |
 | --- | --- | --- |
-| 小米 17 Ultra | `nezha` | OS4.0.7.0.XPACNXM（Android 17） |
+| 小米 17 Ultra | `nezha` | OS4.0.9.0.XPACNXM（Android 17，机主测试构建 `abcde16`） |
 | 小米 13 Ultra | `ishtar` | OS3.0.308.0.WMACNXM（Android 16） |
 | REDMI K60 Pro | `socrates` | OS4.0.0.24.XMKCNXM（Android 17） |
 | 小米 15 Pro | `haotian` | OS3.0.309.0.WOBCNXM（Android 16） |
@@ -120,11 +127,11 @@ Skyward 是使用 Rust 编写的 recovery，从零开始编写。
 
 ## 安装 Skyward
 
-Skyward 需要已解锁的 bootloader。从 [Releases](https://github.com/kirklin/skyward/releases) 下载对应机型的 zip，每个文件都标有机型和代号，例如 Xiaomi 17 Ultra (nezha)。使用 `SHA256SUMS` 核对并解压之后，在手机处于 fastboot 模式的时候，把其中的镜像刷入当前运行槽位的 recovery 分区：
+Skyward 需要已解锁的 bootloader。小米 17 Ultra 请从本仓库的 [Releases](https://github.com/346540/skyward/releases) 或成功的 [Build 工作流](https://github.com/346540/skyward/actions/workflows/build.yml) 下载 `nezha` 的 zip。分支构建的文件名使用提交短哈希代替版本标签。核对机型、系统版本和 SHA-256 后，使用实际文件名解压，在 fastboot 模式下将镜像刷入当前槽位的 recovery 分区。示例：
 
 ```sh
-unzip skyward-v0.6.2-nezha-OS4.0.7.0.XPACNXM.zip
-fastboot flash recovery skyward-v0.6.2-nezha-OS4.0.7.0.XPACNXM.img
+unzip skyward-v0.6.2-nezha-OS4.0.9.0.XPACNXM.zip
+fastboot flash recovery skyward-v0.6.2-nezha-OS4.0.9.0.XPACNXM.img
 fastboot reboot recovery
 ```
 
