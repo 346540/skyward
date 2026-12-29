@@ -1,9 +1,7 @@
 name: Build
 
-# Every push is linted and tested, and the recovery is built for every
-# device in devices/, each image zipped. A tag starting with v publishes
-# those zips as a release, each shown as the phone it is for. Run by hand,
-# it can build for one device alone.
+# Every push is linted and tested. Branch builds in the 17 Ultra fork
+# only pack nezha. Tags and manual runs without a device build all images.
 on:
   push:
     branches: ["**"]
@@ -97,6 +95,9 @@ jobs:
         env:
           DEVICE: ${{ inputs.device }}
         run: |
+          if [ "$GITHUB_REPOSITORY" = 346540/skyward ] && [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = branch ]; then
+            DEVICE=nezha
+          fi
           if [ -n "$DEVICE" ]; then
             test -f "devices/$DEVICE.toml"
             echo "devices=$(jq -nc --arg device "$DEVICE" '[$device]')" >> "$GITHUB_OUTPUT"
@@ -163,6 +164,18 @@ jobs:
         with:
           path: out/${{ steps.pack.outputs.name }}.zip
           archive: false
+          if-no-files-found: error
+          retention-days: 7
+      # A firmware sync also refreshes the inputs to the phone tests. Only
+      # extract the stock descriptions on sync branches, never on a release.
+      - name: Extract the 17 Ultra's stock service descriptions
+        if: github.repository == '346540/skyward' && startsWith(github.ref, 'refs/heads/sync/nezha-') && matrix.device == 'nezha'
+        run: tools/skyward-pack described --config devices/nezha.toml --out described/nezha
+      - uses: actions/upload-artifact@v7
+        if: github.repository == '346540/skyward' && startsWith(github.ref, 'refs/heads/sync/nezha-') && matrix.device == 'nezha'
+        with:
+          name: described-nezha-${{ steps.stock.outputs.version }}
+          path: described/nezha/
           if-no-files-found: error
           retention-days: 7
 

@@ -21,13 +21,6 @@ sources = ["vendor_boot", "vendor_dlkm", "vendor", "system_dlkm"]
 # from /odm/firmware.
 load = ["synaptics_tcm2", "stm_st54se_gpio"]
 
-# The driver resets the touch controller as it connects to it, and the
-# controller comes back sending only raw frames, which the system's touch
-# algorithm turns into touches: Xiaomi's touch feature service runs it from
-# /odm/lib64/libtouchreport.so, and a recovery runs none of it. Told
-# through Xiaomi's touch layer, the driver has the controller report
-# positions itself, and has it do so again each time it wakes the
-# controller.
 # The secure element's driver, and the channel it makes, which the secure
 # element's service opens as system: the recovery's own ueventd makes it
 # for root alone, as the phone's own makes it for system.
@@ -37,6 +30,13 @@ group = "system"
 mode = 0o660
 paths = ["/dev/st54spi_gpio", "/dev/ir_spi"]
 
+# The driver resets the touch controller as it connects to it, and the
+# controller comes back sending only raw frames, which the system's touch
+# algorithm turns into touches: Xiaomi's touch feature service runs it from
+# /odm/lib64/libtouchreport.so, and a recovery runs none of it. Told
+# through Xiaomi's touch layer, the driver has the controller report
+# positions itself, and has it do so again each time it wakes the
+# controller.
 [touch]
 writes = [{ path = "/sys/class/touch/touch_dev/enable_touch_raw", value = "0" }]
 
@@ -107,13 +107,12 @@ probe = "http://connect.rom.miui.com/generate_204"
 [update]
 server = "https://update.miui.com/updates/miotaV3.php"
 
-# The stock build the recovery is made on: the Chinese system's OS4.0.4.0,
-# whose full update package on the phone maker's own download server holds
-# the recovery partition the recovery is built on top of.
+# The Chinese 17 Ultra's full OTA. The digest covers the entire 100 MiB
+# recovery partition, including the stock AVB footer.
 [stock]
-version = "OS4.0.7.0.XPACNXM"
-package = "https://bkt-sgp-miui-ota-update-alisgp.oss-ap-southeast-1.aliyuncs.com/OS4.0.7.0.XPACNXM/nezha-ota_full-OS4.0.7.0.XPACNXM-user-17.0-5d0985edfa.zip"
-recovery = "43927e2cb10fc0edc6d793e2bec8f4bc4a2e0c51b0a920b65163f4e2118bc302"
+version = "OS4.0.9.0.XPACNXM"
+package = "https://bkt-sgp-miui-ota-update-alisgp.oss-ap-southeast-1.aliyuncs.com/OS4.0.9.0.XPACNXM/nezha-ota_full-OS4.0.9.0.XPACNXM-user-17.0-6216fd8644.zip"
+recovery = "6a9a7c01c9d159e446d8e5f720aed822bc62c046c032a09a1ff7d3c6b93c0226"
 
 # qcom-hv-haptics. The waveforms the driver keeps play nothing in a
 # recovery, though the driver loads and plays them without complaint, and
