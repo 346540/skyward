@@ -71,6 +71,18 @@ waits to be merged, super and the logical partitions in it are not flashed.
 
 ![Manage the phone's files in Skyward](slides/en/out/07-files.png)
 
+### Text browser and downloads
+
+Open **Advanced → Text browser** to read HTTP/HTTPS pages and follow their
+links. File links show their details before you choose to download. Once the
+owner's data is decrypted, downloads go to `Download/Skyward` in internal
+storage (`/data/media/0/Download/Skyward`).
+
+This reader shows text and links; it runs no JavaScript or forms and plays
+no video or audio. The Cloud Genshin entry explains the future full-browser
+integration and can read the official page as text. **It cannot play Cloud
+Genshin now.** See [the browser guide](docs/browser.md) for scope and limits.
+
 ### Terminal
 
 ![Run a root shell right on the phone](slides/en/out/08-terminal.png)

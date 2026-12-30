@@ -30,6 +30,8 @@ use skyward_vab::{Slot, Standing};
 use std::borrow::Cow;
 use std::path::Path;
 
+mod browser;
+
 // The colours the stock Settings fills its icons' tiles with, the same in
 // light and dark mode.
 const BLUE: Rgba = Rgba::rgb(0x34, 0x82, 0xff);
@@ -84,6 +86,10 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::BackupName => backup_name(cx),
         Screen::BackupJob => backup_job(cx),
         Screen::Advanced => advanced(cx),
+        Screen::Browser => browser::render(cx),
+        Screen::BrowserAddress => browser::address(cx),
+        Screen::BrowserLinks => browser::links(cx),
+        Screen::BrowserCloud => browser::cloud(cx),
         Screen::Files => files(cx),
         Screen::FileInfo => file_info(cx),
         Screen::Permissions => permissions(cx),
@@ -2313,6 +2319,7 @@ pub fn advanced(cx: &Ctx) -> Frame {
         Row::new(l.pick(texts::page::RELABEL)).icon(PURPLE, Icon::Shield),
         Row::new(l.pick(texts::page::FILESYSTEMS)).icon(RED, Icon::Mount),
         Row::new(l.pick(texts::page::LOGS)).icon(ORANGE, Icon::Log),
+        Row::new(l.pick(texts::browser::TITLE)).icon(BLUE, Icon::Globe),
         Row::new(l.pick(texts::page::UPDATE)).icon(GREEN, Icon::Layers).trail(Trail::Value(update_value(cx))),
     ]);
     let out = hits(&tools.rows, &[
@@ -2321,6 +2328,7 @@ pub fn advanced(cx: &Ctx) -> Frame {
         Action::Open(Screen::Relabel),
         Action::Open(Screen::Filesystems),
         Action::Open(Screen::Logs),
+        Action::Open(Screen::Browser),
         Action::Open(Screen::Update),
     ]);
     Frame::new(t, c, out, l.pick(texts::page::ADVANCED), top)

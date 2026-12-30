@@ -13,6 +13,7 @@ use crate::services;
 use crate::settings;
 use crate::systems;
 use crate::updates;
+use crate::web;
 use crate::wipe::{self, Eraser, Measurer, Step};
 use crate::wlan;
 use anyhow::{anyhow, ensure, Context, Result};
@@ -40,7 +41,7 @@ use skyward_ui::app::{
     App, Asked, BackupAt, BackupEnd, BackupEntry, BackupRefusal, ClashChoice, Data, DownloadEnd, Effect, EraseStop, FileKind, FileOp,
     FileRow, FileTask, FolderRefused, FsAction, FsRow, HapticScene, Have, Held, ItemEnd, ItemState, JobEnd, Keep, Keys, LeftOut, LeftOutWhy, Log, LogSources,
     Missing, MountFailure, NotUnlocked, Part, PartKind, PartStop, Place, RenameRefused, Screen, Shot, SkywardEnd, SkywardStage, Target,
-    Touch, UsbDrive, UsbLink, Wipe, DATA_OPENING, DATA_PARTITION, DOWNLOADS, INSTALL_UNFINISHED, USB_DRIVE,
+    Touch, UsbDrive, UsbLink, Wipe, DATA_OPENING, DATA_PARTITION, DOWNLOADS, INSTALL_UNFINISHED, USB_DRIVE, WEB_DOWNLOADS,
 };
 use skyward_ui::fmt::TimeZone;
 use skyward_ui::settings::{Keeper, Kept};
@@ -705,6 +706,28 @@ fn ownership(into: &Path) -> Result<Ownership> {
     let real = fs::canonicalize(into).with_context(|| format!("find {}", into.display()))?;
     let shared = [data::SHARED_STORAGE, data::SDCARD].iter().any(|s| real.starts_with(s));
     Ok(if shared { Ownership::Shared } else { Ownership::Folder })
+}
+
+/// Only the owner's unlocked, mounted shared storage can receive web
+/// downloads. Do not follow a download folder redirected by a symlink.
+fn web_download_folder() -> Result<PathBuf> {
+    ensure!(mount::is_mount_point(Path::new(skyward_crypto::data::MOUNT))?, "the data partition is not mounted");
+    let root = Path::new(skyward_crypto::data::SHARED_STORAGE).join("0");
+    ensure!(fs::symlink_metadata(&root)?.is_dir(), "the owner's shared storage is unavailable");
+    let real = fs::canonicalize(&root)?;
+    ensure!(real.starts_with(skyward_crypto::data::SHARED_STORAGE), "shared storage is outside the data partition");
+    let mut folder = root;
+    for name in ["Download", "Skyward"] {
+        folder = folder.join(name);
+        match fs::symlink_metadata(&folder) {
+            Ok(meta) => ensure!(meta.is_dir(), "{} is not a regular folder", folder.display()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => skyward_files::make_folders(&folder, Ownership::Shared)?,
+            Err(e) => return Err(e).with_context(|| format!("look at {}", folder.display())),
+        }
+        ensure!(fs::canonicalize(&folder)?.starts_with(&real), "the download folder is outside shared storage");
+    }
+    ensure!(folder == Path::new(WEB_DOWNLOADS), "the browser and shared storage use different download folders");
+    Ok(folder)
 }
 
 /// Why a folder or a file was not made, as its page tells it: its name is
@@ -1390,6 +1413,8 @@ struct Pages<'a> {
     /// Asking GitHub for Skyward's newest release, and updating to it.
     skyward_checker: Option<updates::Worker>,
     skyward_updater: Option<updates::Worker>,
+    /// Text pages and explicit downloads, kept until they finish or stop.
+    browser_worker: Option<web::Worker>,
     /// The terminal page's shell, from when the page first asks for one.
     shell: Option<pty::Shell>,
     /// The USB drive plugged in, looked for each second.
@@ -1659,6 +1684,7 @@ impl<'a> Pages<'a> {
             downloader: None,
             skyward_checker: None,
             skyward_updater: None,
+            browser_worker: None,
             shell: None,
             plugged: None,
             seen: None,
@@ -1870,6 +1896,7 @@ impl<'a> Pages<'a> {
         self.keep_settings(now)?;
         self.updates_told(now)?;
         self.skyward_told(now)?;
+        self.browser_told(now);
         self.decrypt_told(now)?;
         self.shell_told()?;
         self.take_in(drive_told, now)?;
@@ -2079,6 +2106,9 @@ impl<'a> Pages<'a> {
         if let Some(u) = &self.skyward_updater {
             fds.push(u.fd());
         }
+        if let Some(w) = &self.browser_worker {
+            fds.push(w.fd());
+        }
         if let Some(s) = &self.systems_worker {
             fds.push(s.fd());
         }
@@ -2105,6 +2135,7 @@ impl<'a> Pages<'a> {
             || self.downloader.is_some()
             || self.skyward_checker.is_some()
             || self.skyward_updater.is_some()
+            || self.browser_worker.is_some()
             || systems_busy;
         let joining = self.app.state.wlan.as_ref().and_then(|w| w.joined.as_ref()).is_some_and(|j| matches!(j.stage, Joining::Joining | Joining::Addressing));
         let running = match &self.shell {
@@ -2663,6 +2694,27 @@ impl Pages<'_> {
         Ok(())
     }
 
+    fn browser_told(&mut self, now: u64) {
+        let events = self.browser_worker.as_ref().map(web::Worker::events).unwrap_or_default();
+        let mut ended = false;
+        for event in events {
+            match event {
+                web::Event::Opened(answer) => {
+                    self.app.browser_opened(answer, now);
+                    ended = true;
+                }
+                web::Event::Progress(done, total) => self.app.browser_progress(done, total),
+                web::Event::Saved(answer) => {
+                    self.app.browser_saved(answer.map(|path| path.to_string_lossy().into_owned()), now);
+                    ended = true;
+                }
+            }
+        }
+        if ended {
+            self.browser_worker = None;
+        }
+    }
+
     /// How opening the data partition, or a user's own files in it, ended.
     fn decrypt_told(&mut self, now: u64) -> Result<()> {
         let Some(ended) = self.decryptor.as_ref().and_then(Decryptor::ended) else { return Ok(()) };
@@ -2849,6 +2901,13 @@ impl Pages<'_> {
     /// Do what a page asks for, and give what the pages ask for in answer
     /// to it.
     fn effect(&mut self, fx: Effect, now: u64) -> Result<Vec<Effect>> {
+        // The UI stays on the browser while a request runs. Also guard
+        // runtime requests, including a computer asking for fastboot,
+        // until the worker has closed every file and connection.
+        if self.browser_worker.is_some() && !matches!(&fx, Effect::StopWeb | Effect::Haptic | Effect::Ticks | Effect::HapticScene(_) | Effect::Screenshot { .. }) {
+            self.app.browser_wait(now);
+            return Ok(Vec::new());
+        }
         let cfg = self.cfg;
         match fx {
             // Leaving is the user's answer to whatever the request
@@ -2938,7 +2997,19 @@ impl Pages<'_> {
                 let job = decrypt::Job::Unlock { closed: self.closed.clone(), user, credential: code.into_bytes() };
                 self.decryptor = Some(Decryptor::start(job)?);
             }
-            Effect::ReadDir(folder) => list(&mut self.app, folder)?,
+            Effect::ReadDir(folder) => {
+                if folder == WEB_DOWNLOADS {
+                    let ready = (|| {
+                        ensure!(self.app.state.data.storage_open(), "unlock internal storage first");
+                        web_download_folder()
+                    })();
+                    if let Err(e) = ready {
+                        self.app.set_files(folder, Err(format!("{e:#}")), unix_now()?);
+                        return Ok(Vec::new());
+                    }
+                }
+                list(&mut self.app, folder)?;
+            }
             Effect::ReadPlace(place, folder) => list_place(&mut self.app, place, folder)?,
             Effect::Paste { op, paths, into, clash } => self.paste(op, paths, into, clash, now)?,
             Effect::Delete(paths) => {
@@ -2992,6 +3063,13 @@ impl Pages<'_> {
             Effect::CheckUpdate => self.check_update()?,
             Effect::Download(release) => self.download(release, now)?,
             Effect::StopDownload => self.downloader.as_ref().context("there is no download to stop")?.stop(),
+            Effect::Browse(url) => self.start_web(url, false, now),
+            Effect::DownloadWeb(url) => self.start_web(url, true, now),
+            Effect::StopWeb => {
+                if let Some(worker) = &self.browser_worker {
+                    worker.stop();
+                }
+            }
             Effect::CheckSkyward => {
                 ensure!(self.skyward_checker.is_none(), "GitHub is being asked already");
                 let probe = cfg.wlan.as_ref().context("the phone's WLAN is not brought up")?.probe.clone();
@@ -3431,6 +3509,28 @@ impl Pages<'_> {
     }
 
     /// Download `release`'s full package into internal storage.
+    fn start_web(&mut self, url: String, saving: bool, now: u64) {
+        let started = (|| {
+            ensure!(self.browser_worker.is_none(), "a web request is running already");
+            ensure!(self.installer.is_none() && self.eraser.is_none() && self.part_worker.is_none()
+                && self.worker.is_none() && self.backuper.is_none() && self.relabeler.is_none()
+                && self.decryptor.is_none() && self.merger.is_none() && self.skyward_updater.is_none()
+                && !self.systems_worker.as_ref().is_some_and(systems::Worker::busy), "wait for the current storage operation to finish");
+            let task = if saving {
+                ensure!(self.app.state.data.storage_open(), "unlock internal storage before downloading");
+                web::Task::Save { url, dir: web_download_folder()? }
+            } else {
+                web::Task::Open(url)
+            };
+            web::Worker::start(task, self.servers.clone())
+        })();
+        match started {
+            Ok(worker) => self.browser_worker = Some(worker),
+            Err(e) if saving => self.app.browser_saved(Err(format!("{e:#}")), now),
+            Err(e) => self.app.browser_opened(Err(format!("{e:#}")), now),
+        }
+    }
+
     fn download(&mut self, release: Release, now: u64) -> Result<()> {
         ensure!(self.downloader.is_none(), "the full package is being downloaded already");
         let server = self.cfg.update.as_ref().context("the phone's update server is not known")?.server.clone();

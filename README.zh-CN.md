@@ -53,6 +53,12 @@ Skyward 是使用 Rust 编写的 recovery，从零开始编写。
 
 ![在 Skyward 中管理手机里的文件](slides/zh-CN/out/07-files.png)
 
+### 文本浏览器和下载
+
+打开「高级 → 文本浏览器」，输入 HTTP/HTTPS 地址读取网页文本并打开链接。文件链接会先显示详情，由你选择下载。解密机主的 data 后，文件保存到内部存储的 `Download/Skyward`（`/data/media/0/Download/Skyward`）。
+
+当前浏览器只显示文本和链接，不运行 JavaScript 或表单，也不播放视频和音频。「云原神支持计划」入口说明后续完整浏览器引擎的目标，并提供官网文本读取入口。**当前不能游玩云原神。** 功能范围和限制见[浏览器使用说明](docs/browser.zh-CN.md)。
+
 ### 终端
 
 ![手机上就能运行 root shell](slides/zh-CN/out/08-terminal.png)

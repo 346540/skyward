@@ -40,6 +40,7 @@ use std::collections::BTreeSet;
 mod act;
 mod backup;
 mod brightness;
+mod browser;
 mod decrypt;
 mod draw;
 mod editing;
@@ -71,6 +72,7 @@ mod wlan;
 
 pub use backup::*;
 pub use brightness::*;
+pub use browser::*;
 pub use decrypt::*;
 pub use entry::*;
 pub use filesystem::*;
@@ -129,6 +131,12 @@ pub enum Screen {
     BackupJob,
     /// Tools for the experienced: files, a terminal, the logs.
     Advanced,
+    /// Text and links over HTTP(S), without scripts or embedded media.
+    Browser,
+    BrowserAddress,
+    BrowserLinks,
+    /// The planned full-browser cloud game integration, and its official URL.
+    BrowserCloud,
     Files,
     /// One file, and what can be done with it.
     FileInfo,
@@ -266,6 +274,7 @@ pub enum Confirm {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Action {
     Open(Screen),
+    Browser(BrowserAction),
     /// Leave the decrypt page for the page it was opened from; the page
     /// the recovery started on, for the home page without keeping it
     /// behind.
@@ -521,6 +530,9 @@ pub enum HapticScene {
 /// Work the runtime carries out on the UI's behalf.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Effect {
+    Browse(String),
+    DownloadWeb(String),
+    StopWeb,
     Reboot(Target),
     /// A short tap of the vibration motor.
     Haptic,

@@ -146,6 +146,10 @@ impl App {
     pub(super) fn try_leave(&mut self, screen: Screen, climb: bool, now: u64, fx: &mut Vec<Effect>) -> bool {
         let l = self.state.lang;
         match screen {
+            Screen::Browser | Screen::BrowserLinks if self.state.browser.busy() => {
+                self.say(l.pick(WAIT_OR_STOP), now);
+                return false;
+            }
             Screen::Mount => self.state.mount_failure = None,
             // A slot picked and not switched to is put down.
             Screen::Slot => self.state.next_slot = None,
@@ -358,6 +362,10 @@ impl App {
     /// how it learns which control a user's screen lock is answered with.
     pub(super) fn arrive_at(&mut self, s: Screen) -> Vec<Effect> {
         match s {
+            Screen::BrowserAddress => {
+                self.state.layer = Layer::Letters;
+                Vec::new()
+            }
             Screen::Mount => vec![Effect::ReadMounts],
             Screen::Filesystems => vec![Effect::ReadFilesystems],
             Screen::Slot | Screen::Reboot => vec![Effect::ReadSlots],

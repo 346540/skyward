@@ -259,6 +259,7 @@ pub struct State {
     /// Downloading the newest system's full package, or how that last
     /// ended.
     pub download: Option<DownloadJob>,
+    pub browser: Browser,
     pub skyward_check: SkywardCheck,
     /// Updating Skyward, or how that last ended.
     pub skyward_job: Option<SkywardJob>,
@@ -369,6 +370,7 @@ impl Default for State {
             check: Check::Idle,
             have: Have::Nothing,
             download: None,
+            browser: Browser::default(),
             skyward_check: SkywardCheck::Idle,
             skyward_job: None,
             traffic: Traffic::default(),

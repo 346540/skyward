@@ -5,8 +5,13 @@ use super::*;
 impl App {
     /// Carry out a tapped control.
     pub(super) fn act(&mut self, action: Action, now: u64) -> Vec<Effect> {
+        if self.state.browser.busy() && !matches!(action, Action::Browser(BrowserAction::Stop) | Action::Back) {
+            self.browser_wait(now);
+            return Vec::new();
+        }
         let l = self.state.lang;
         match action {
+            Action::Browser(part) => return self.browser_action(part, now),
             Action::Open(s) => {
                 if s == Screen::Search && self.screen() == Screen::Home && !self.split_active() {
                     // The bar moves up from where it stands unfolded: a
@@ -677,6 +682,7 @@ impl App {
     pub(super) fn typing(&mut self) -> Option<&mut Line> {
         Some(match self.screen() {
             Screen::Search => &mut self.state.search,
+            Screen::BrowserAddress => &mut self.state.browser.address,
             Screen::Editor => return self.state.editor.as_mut().and_then(Editor::bar_field),
             Screen::Rename | Screen::NewFolder | Screen::NewFile => &mut self.state.new_name,
             Screen::WlanPassword => &mut self.state.password,
@@ -743,6 +749,7 @@ impl App {
             }
             Cap::Show(layer) => self.state.layer = layer,
             Cap::Enter => match self.screen() {
+                Screen::BrowserAddress => return self.browser_action(BrowserAction::Go, now),
                 Screen::Search => {
                     if let Some(first) = search::find_on(&self.state.search, l, |screen| self.state.offers(screen)).first() {
                         return self.act(Action::Open(first.screen), now);

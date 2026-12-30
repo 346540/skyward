@@ -575,6 +575,14 @@ pub fn make_file(path: &Path, ownership: Ownership) -> Result<File> {
     Ok(file)
 }
 
+/// Give a completed file its folder's owner and label, and in shared
+/// storage its non-executable permissions, without changing its contents.
+pub fn inherit_file(path: &Path, ownership: Ownership) -> Result<()> {
+    ensure!(fs::symlink_metadata(path).with_context(|| format!("look at {}", path.display()))?.is_file(), "{} is not a regular file", path.display());
+    let into = path.parent().filter(|p| !p.as_os_str().is_empty()).with_context(|| format!("{} is in no folder", path.display()))?;
+    given(path, &give(into, ownership)?, false)
+}
+
 /// Give an entry just made what `give` says, where it is the folder's: its
 /// label and owner and, in shared storage, its permissions, a file's
 /// without execute. One that keeps an original's keeps what it was made
@@ -1366,6 +1374,22 @@ mod tests {
         let made = make_folder(&at, "owned", Ownership::Folder).unwrap();
         let owned = fs::metadata(&made).unwrap();
         assert_eq!((owned.uid(), owned.gid()), (here.uid(), here.gid()));
+        fs::remove_dir_all(&at).unwrap();
+    }
+
+    #[test]
+    fn a_completed_file_can_take_shared_storage_attributes_without_losing_its_contents() {
+        let at = scratch("completed-file-given");
+        fs::set_permissions(&at, fs::Permissions::from_mode(0o2770)).unwrap();
+        let path = at.join("download.zip");
+        fs::write(&path, b"complete download").unwrap();
+        inherit_file(&path, Ownership::Shared).unwrap();
+        let (folder, file) = (fs::metadata(&at).unwrap(), fs::metadata(&path).unwrap());
+        assert_eq!((file.uid(), file.gid(), file.mode() & 0o7777), (folder.uid(), folder.gid(), 0o660));
+        assert_eq!(fs::read(&path).unwrap(), b"complete download");
+        let link = at.join("link");
+        std::os::unix::fs::symlink(&path, &link).unwrap();
+        assert!(inherit_file(&link, Ownership::Shared).is_err());
         fs::remove_dir_all(&at).unwrap();
     }
 

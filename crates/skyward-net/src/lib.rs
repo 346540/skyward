@@ -11,6 +11,7 @@ pub mod saved;
 pub mod sntp;
 pub mod supplicant;
 pub mod wlan;
+pub mod web;
 
 /// Work stopped because it was asked to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
