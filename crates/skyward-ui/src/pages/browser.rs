@@ -3,6 +3,17 @@ use crate::app::{BrowserAction as Do, WEB_LINK_ROWS, WEB_TEXT_CHARS};
 use skyward_net::web::{Opened, CLOUD_GENSHIN};
 use texts::browser as words;
 
+// Remote titles, URLs and errors must not allocate an arbitrarily tall
+// canvas. Only their labels are shortened; requests keep the full URL.
+fn excerpt(text: &str, limit: usize) -> String {
+    let mut chars = text.chars();
+    let mut label: String = chars.by_ref().take(limit).collect();
+    if chars.next().is_some() {
+        label.push('…');
+    }
+    label
+}
+
 // Measure without a pixel allocation, then draw the selected page.
 // Long web text and link lists are paged independently.
 fn measured(cx: &Ctx, title: &str, draw: impl Fn(&mut Canvas) -> (Vec<Hit>, f32)) -> Frame {
@@ -26,8 +37,8 @@ pub(super) fn render(cx: &Ctx) -> Frame {
     measured(cx, l.pick(words::TITLE), |c| {
         let mut out = Vec::new();
         let mut y = t.m.content_top;
-        let address = b.url().unwrap_or_else(|| l.pick(words::ADDRESS));
-        let list = widgets::list(c, t, f, y, &[Row::new(l.pick(words::ADDRESS)).subtitle(address).icon(BLUE, Icon::Globe)]);
+        let address = excerpt(b.url().unwrap_or_else(|| l.pick(words::ADDRESS)), 180);
+        let list = widgets::list(c, t, f, y, &[Row::new(l.pick(words::ADDRESS)).subtitle(&address).icon(BLUE, Icon::Globe)]);
         if !b.busy() {
             out.extend(hits(&list.rows, &[Action::Open(Screen::BrowserAddress)]));
         }
@@ -37,7 +48,7 @@ pub(super) fn render(cx: &Ctx) -> Frame {
             let detail = match b.total {
                 Some(total) => format!("{} / {}", fmt::bytes(b.done), fmt::bytes(total)),
                 None if b.downloading => fmt::bytes(b.done),
-                None => b.address.to_string(),
+                None => excerpt(&b.address, 180),
             };
             let fraction = b.total.filter(|n| *n > 0).map(|n| b.done as f32 / n as f32);
             y = widgets::progress_card(c, t, f, y + t.m.card_gap, l.pick(heading), &detail, fraction);
@@ -46,7 +57,7 @@ pub(super) fn render(cx: &Ctx) -> Frame {
             return (out, y);
         }
         if let Some(why) = &b.error {
-            y = widgets::paragraph(c, t, f, y, &format!("{}\n\n{why}", l.pick(words::FAILED)));
+            y = widgets::paragraph(c, t, f, y, &format!("{}\n\n{}", l.pick(words::FAILED), excerpt(why, 400)));
         }
         if let Some(path) = &b.saved {
             y = widgets::paragraph(c, t, f, y, &format!("{}\n\n{path}", l.pick(words::SAVED)));
@@ -70,7 +81,7 @@ pub(super) fn render(cx: &Ctx) -> Frame {
         }
         match &b.showing {
             Some(Opened::Page(page)) => {
-                y = widgets::section(c, t, f, y, &page.title);
+                y = widgets::section(c, t, f, y, &excerpt(&page.title, 120));
                 if !page.links.is_empty() {
                     let label = format!("{} ({})", l.pick(words::LINKS), page.links.len());
                     y = row(cx, c, y, &label, Action::Open(Screen::BrowserLinks), &mut out);
@@ -89,7 +100,7 @@ pub(super) fn render(cx: &Ctx) -> Frame {
             Some(Opened::File(file)) => {
                 y = widgets::section(c, t, f, y, l.pick(words::FILE));
                 let size = file.length.map(fmt::bytes).unwrap_or_else(|| l.pick(words::UNKNOWN_SIZE).into());
-                y = widgets::info_card(c, t, f, y, &[(l.pick(words::FILE), file.name.clone()), (l.pick(texts::common::SIZE), size), ("Content-Type", file.content_type.clone())]);
+                y = widgets::info_card(c, t, f, y, &[(l.pick(words::FILE), file.name.clone()), (l.pick(texts::common::SIZE), size), ("Content-Type", excerpt(&file.content_type, 80))]);
             }
             None => y = widgets::paragraph(c, t, f, y, l.pick(words::INTRO)),
         }
@@ -121,7 +132,8 @@ pub(super) fn links(cx: &Ctx) -> Frame {
         let Some(Opened::Page(page)) = &b.showing else { return (out, y) };
         let first = b.link_page * WEB_LINK_ROWS;
         let shown: Vec<_> = page.links.iter().skip(first).take(WEB_LINK_ROWS).collect();
-        let rows: Vec<_> = shown.iter().map(|link| Row::new(&link.text).subtitle(&link.url)).collect();
+        let labels: Vec<_> = shown.iter().map(|link| (excerpt(&link.text, 120), excerpt(&link.url, 180))).collect();
+        let rows: Vec<_> = labels.iter().map(|(title, url)| Row::new(title).subtitle(url)).collect();
         let actions: Vec<_> = (first..first + shown.len()).map(|k| Action::Browser(Do::Link(k))).collect();
         let list = widgets::list(c, t, f, y, &rows);
         out.extend(hits(&list.rows, &actions));

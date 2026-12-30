@@ -25,6 +25,9 @@ noscript and template contents are omitted. Redirects are checked one by
 one; file, data and JavaScript addresses, and web addresses carrying
 credentials, are refused. HTTPS uses the existing certificate validation.
 
+HTML with excessive markup, node counts or nesting is refused to keep
+page parsing bounded in recovery.
+
 ## Downloading to internal storage
 
 Open a file link to see its name, content type and size when provided.

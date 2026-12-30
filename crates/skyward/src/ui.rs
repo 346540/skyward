@@ -3508,7 +3508,7 @@ impl Pages<'_> {
         Ok(())
     }
 
-    /// Download `release`'s full package into internal storage.
+    /// Start a web request, reporting startup errors on the browser page.
     fn start_web(&mut self, url: String, saving: bool, now: u64) {
         let started = (|| {
             ensure!(self.browser_worker.is_none(), "a web request is running already");

@@ -279,7 +279,8 @@ mod tests {
     #[test]
     fn saving_waits_for_the_owners_storage_and_stays_until_stopped() {
         let (f, i) = (fonts(), info());
-        let mut app = opened(Screen::Browser, &f, &i);
+        let mut app = opened(Screen::Advanced, &f, &i);
+        app.act(Action::Open(Screen::Browser), 0);
         app.set_wlan(connected("Skyward"), 0);
         app.browser_opened(Ok(document()), 0);
         app.state.data = Data::Locked { user: 0, keys: Keys::Digits, checking: false };
@@ -291,6 +292,8 @@ mod tests {
         assert_eq!(app.browser_action(BrowserAction::Download, 0), [Effect::DownloadWeb("https://example.com/".into())]);
         assert!(app.back(0).is_empty());
         assert_eq!(app.screen(), Screen::Browser, "cannot leave a download running into a wipe page");
+        assert!(app.act(Action::Open(Screen::FactoryReset), 0).is_empty());
+        assert_eq!(app.screen(), Screen::Browser);
         assert_eq!(app.browser_action(BrowserAction::Stop, 0), [Effect::StopWeb]);
         assert!(app.browser_action(BrowserAction::Stop, 0).is_empty());
         app.browser_saved(Err("stopped".into()), 0);
@@ -311,5 +314,25 @@ mod tests {
         assert!(!app.state.browser.busy());
         assert!(app.state.browser.error.is_some());
         assert!(crate::search::find_on("browser", Lang::En, |_| true).iter().any(|e| e.screen == Screen::Browser));
+    }
+
+    #[test]
+    fn long_remote_labels_are_bounded_without_changing_link_destinations() {
+        let (f, i) = (fonts(), info());
+        let mut app = opened(Screen::Advanced, &f, &i);
+        app.act(Action::Open(Screen::Browser), 0);
+        app.set_wlan(connected("Skyward"), 0);
+        let url = format!("https://example.com/{}", "a".repeat(8000));
+        let page = Page {
+            url: url.clone(), title: "标题".repeat(256), text: "文字".repeat(WEB_TEXT_CHARS),
+            links: vec![Link { text: "链接".repeat(256), url: url.clone() }; WEB_LINK_ROWS],
+        };
+        app.browser_opened(Ok(Opened::Page(page)), 0);
+        assert!(app.frame(&f, &i).canvas.h < H * 12);
+        app.act(Action::Open(Screen::BrowserLinks), 0);
+        let frame = app.frame(&f, &i);
+        assert!(frame.canvas.h < H * 12);
+        assert_eq!(frame.hits.iter().filter(|h| matches!(h.action, Action::Browser(BrowserAction::Link(_)))).count(), WEB_LINK_ROWS);
+        assert_eq!(app.browser_action(BrowserAction::Link(0), 0), [Effect::Browse(url)]);
     }
 }

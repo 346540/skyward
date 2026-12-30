@@ -67,7 +67,7 @@ impl Worker {
 
     pub fn stop(&self) {
         self.stop.store(true, Ordering::Relaxed);
-        self.agent.shutdown();
+        self.agent.clone().shutdown();
     }
 }
 

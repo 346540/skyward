@@ -15,6 +15,11 @@ pub const CLOUD_GENSHIN: &str = "https://ys.mihoyo.com/cloud/";
 const PAGE_BYTES: usize = 512 * 1024;
 const TEXT_CHARS: usize = 64 * 1024;
 const LINKS: usize = 200;
+// Bound tree construction and ancestor checks as well as response bytes.
+// A small body can otherwise contain thousands of nested elements.
+const MARKUP_STARTS: usize = 8192;
+const DOM_NODES: usize = 16 * 1024;
+const DOM_DEPTH: usize = 128;
 // A response without an end must eventually stop, even with space left.
 const DOWNLOAD_BYTES: u64 = 64 * 1024 * 1024 * 1024;
 const CHUNK: usize = 64 * 1024;
@@ -132,7 +137,7 @@ pub fn open(agent: &ureq::Agent, url: &str, stop: &AtomicBool) -> Result<Opened>
     let page = if content_type == "text/plain" {
         Page { title: url.clone(), url, text: source.chars().take(TEXT_CHARS).collect(), links: Vec::new() }
     } else {
-        parse(&url, &source)?
+        parse(&url, &source, stop)?
     };
     Ok(Opened::Page(page))
 }
@@ -141,42 +146,61 @@ fn selector(css: &str) -> Selector {
     Selector::parse(css).expect("the web reader's selectors are valid")
 }
 
-fn text(element: ElementRef<'_>, limit: usize) -> String {
+fn text(element: ElementRef<'_>, limit: usize, stop: &AtomicBool) -> Result<String> {
     let mut out = String::new();
     let mut chars = 0;
     for node in element.descendants() {
+        running(stop)?;
         let Some(value) = node.value().as_text() else { continue };
         if node.ancestors().filter_map(ElementRef::wrap).any(|e| matches!(e.value().name(), "script" | "style" | "noscript" | "template")) { continue; }
         for word in value.split_whitespace() {
+            running(stop)?;
             if !out.is_empty() && chars < limit { out.push(' '); chars += 1; }
             for ch in word.chars() {
-                if chars >= limit { return out; }
+                if chars >= limit { return Ok(out); }
                 if !ch.is_control() { out.push(ch); chars += 1; }
             }
         }
     }
-    out
+    Ok(out)
 }
 
-fn parse(url: &str, source: &str) -> Result<Page> {
+fn parse(url: &str, source: &str, stop: &AtomicBool) -> Result<Page> {
+    running(stop)?;
+    ensure!(source.len() <= PAGE_BYTES, "the page is larger than 512 KiB");
+    let mut starts = 0;
+    for chunk in source.as_bytes().chunks(4096) {
+        running(stop)?;
+        starts += chunk.iter().filter(|&&b| b == b'<').count();
+        ensure!(starts <= MARKUP_STARTS, "the page contains too much HTML markup");
+    }
+    // html5ever's bounded parse is synchronous. Check cancellation on
+    // either side and throughout the subsequent tree/text extraction.
     let document = Html::parse_document(source);
+    running(stop)?;
+    ensure!(document.tree.nodes().len() <= DOM_NODES, "the page contains too many HTML nodes");
+    for node in document.tree.nodes() {
+        running(stop)?;
+        ensure!(node.ancestors().take(DOM_DEPTH + 1).count() <= DOM_DEPTH, "the page's HTML is nested too deeply");
+    }
     let current = Url::parse(url)?;
     let base = document.select(&selector("base[href]")).next().and_then(|e| current.join(e.value().attr("href")?).ok()).and_then(|u| address(u.as_str()).ok()).and_then(|s| Url::parse(&s).ok()).unwrap_or(current);
-    let title = document.select(&selector("title")).next().map(|e| text(e, 512)).filter(|s| !s.is_empty()).unwrap_or_else(|| url.to_owned());
+    let title = document.select(&selector("title")).next().map(|e| text(e, 512, stop)).transpose()?.filter(|s| !s.is_empty()).unwrap_or_else(|| url.to_owned());
     let body = document.select(&selector("body")).next().unwrap_or_else(|| document.root_element());
     let mut seen = HashSet::new();
     let mut links = Vec::new();
     for element in document.select(&selector("a[href]")) {
+        running(stop)?;
         if links.len() >= LINKS { break; }
         if element.ancestors().filter_map(ElementRef::wrap).any(|e| matches!(e.value().name(), "script" | "style" | "noscript" | "template")) { continue; }
         let Some(href) = element.value().attr("href") else { continue };
         if href.trim().starts_with('#') { continue; }
         let Some(url) = base.join(href).ok().and_then(|u| address(u.as_str()).ok()) else { continue };
         if !seen.insert(url.clone()) { continue; }
-        let label = text(element, 512);
+        let label = text(element, 512, stop)?;
         links.push(Link { text: if label.is_empty() { url.clone() } else { label }, url });
     }
-    Ok(Page { url: url.to_owned(), title, text: text(body, TEXT_CHARS), links })
+    Ok(Page { url: url.to_owned(), title, text: text(body, TEXT_CHARS, stop)?, links })
 }
 
 fn unescape_filename(value: &str) -> Option<String> {
@@ -333,15 +357,38 @@ mod tests {
 
     #[test]
     fn html_is_text_only_and_links_use_the_final_page_and_base() {
-        let page = parse("https://example.com/redirected/index.html", r##"<title>A &amp; B</title><body>Hello <b>world</b><script>secret</script><style>hidden</style><noscript>fallback</noscript><template>template</template><a href="../file.zip">Get &amp; save</a><a href="javascript:alert(1)">bad</a><a href="file:///data/x">local</a><a href="https://user:pass@example.com/">credentials</a><a href="#section">fragment</a></body>"##).unwrap();
+        let stop = AtomicBool::new(false);
+        let page = parse("https://example.com/redirected/index.html", r##"<title>A &amp; B</title><body>Hello <b>world</b><script>secret</script><style>hidden</style><noscript>fallback</noscript><template>template</template><a href="../file.zip">Get &amp; save</a><a href="javascript:alert(1)">bad</a><a href="file:///data/x">local</a><a href="https://user:pass@example.com/">credentials</a><a href="#section">fragment</a></body>"##, &stop).unwrap();
         assert_eq!(page.title, "A & B");
         for hidden in ["secret", "hidden", "fallback", "template"] { assert!(!page.text.contains(hidden)); }
         assert_eq!(page.links, [Link { text: "Get & save".into(), url: "https://example.com/file.zip".into() }]);
-        let based = parse("https://example.com/a/", "<base href='/downloads/'><a href='a.zip'>A</a>").unwrap();
+        let based = parse("https://example.com/a/", "<base href='/downloads/'><a href='a.zip'>A</a>", &stop).unwrap();
         assert_eq!(based.links[0].url, "https://example.com/downloads/a.zip");
         let many = (0..300).map(|i| format!("<a href='/{i}'>x</a>")).collect::<String>();
-        assert_eq!(parse("https://example.com/", &many).unwrap().links.len(), LINKS);
-        assert_eq!(parse("https://example.com/", &"x".repeat(TEXT_CHARS + 100)).unwrap().text.chars().count(), TEXT_CHARS);
+        assert_eq!(parse("https://example.com/", &many, &stop).unwrap().links.len(), LINKS);
+        assert_eq!(parse("https://example.com/", &"x".repeat(TEXT_CHARS + 100), &stop).unwrap().text.chars().count(), TEXT_CHARS);
+    }
+
+    #[test]
+    fn small_but_deep_or_markup_heavy_pages_are_refused() {
+        let stop = AtomicBool::new(false);
+        let deep = format!("{}text{}", "<div>".repeat(DOM_DEPTH + 1), "</div>".repeat(DOM_DEPTH + 1));
+        assert!(deep.len() < PAGE_BYTES);
+        assert!(parse("https://example.com/", &deep, &stop).unwrap_err().to_string().contains("nested too deeply"));
+        let ordinary = format!("{}text{}", "<div>".repeat(32), "</div>".repeat(32));
+        assert_eq!(parse("https://example.com/", &ordinary, &stop).unwrap().text, "text");
+        let crowded = "<br>".repeat(MARKUP_STARTS + 1);
+        assert!(crowded.len() < PAGE_BYTES);
+        assert!(parse("https://example.com/", &crowded, &stop).unwrap_err().to_string().contains("too much HTML markup"));
+    }
+
+    #[test]
+    fn parsing_and_text_extraction_heed_cancellation() {
+        let source = "<body>Hello <b>world</b></body>";
+        let document = Html::parse_document(source);
+        let stop = AtomicBool::new(true);
+        assert!(parse("https://example.com/", source, &stop).unwrap_err().is::<crate::Stopped>());
+        assert!(text(document.root_element(), TEXT_CHARS, &stop).unwrap_err().is::<crate::Stopped>());
     }
 
     #[test]
